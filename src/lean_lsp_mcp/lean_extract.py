@@ -21,8 +21,7 @@ from lean_lsp_mcp.models import (
 
 _SEVERITY: dict[int, str] = {1: "error", 2: "warning", 3: "info", 4: "hint"}
 TOP_LEVEL_DECL_RE = re.compile(
-    r"^(?P<kind>theorem|lemma|def|example)\s+"
-    r"(?P<name>[^\s(:=]+)"
+    r"^(?P<kind>theorem|lemma|def|example)\s+" r"(?P<name>[^\s(:=]+)"
 )
 
 
@@ -37,6 +36,7 @@ class _TopLevelDecl:
 # ---------------------------------------------------------------------------
 # Comment masking
 # ---------------------------------------------------------------------------
+
 
 def _mask_lean_comments(content: str) -> str:
     """Return content with all comment regions replaced by spaces.
@@ -101,6 +101,7 @@ def _mask_lean_comments(content: str) -> str:
 # ---------------------------------------------------------------------------
 # Block-finding helpers
 # ---------------------------------------------------------------------------
+
 
 def check_overlap(start: int, end: int, used_ranges: List[Tuple[int, int]]) -> bool:
     for r_start, r_end in used_ranges:
@@ -176,6 +177,7 @@ def _decode_block(code_block: str) -> str:
 # Indentation helpers
 # ---------------------------------------------------------------------------
 
+
 def _get_first_line_indent(content: str, start_idx: int) -> str:
     """Return the leading whitespace of the line that contains start_idx."""
     line_start = content.rfind("\n", 0, start_idx)
@@ -206,6 +208,7 @@ def _get_last_line_indent(block_text: str) -> str:
 # Import helper (no LSP)
 # ---------------------------------------------------------------------------
 
+
 def _ensure_extraction_import(content: str) -> Tuple[str, bool]:
     """Add `import Extraction` after the last import line if absent.
 
@@ -232,6 +235,7 @@ def _ensure_extraction_import(content: str) -> Tuple[str, bool]:
 # ---------------------------------------------------------------------------
 # Diagnostics helper
 # ---------------------------------------------------------------------------
+
 
 def _collect_diagnostics(
     diag_result,
@@ -271,6 +275,7 @@ def _collect_diagnostics(
 # Content builder
 # ---------------------------------------------------------------------------
 
+
 def _line_of(content: str, idx: int) -> int:
     """Return 1-indexed line number for character position idx."""
     return content[:idx].count("\n") + 1
@@ -287,7 +292,7 @@ def _build_modified_content(
     block_start_line, block_end_line, occurrence_index.
     """
     used_ranges: List[Tuple[int, int]] = []
-    found: List[dict] = []   # {owner_decl, name, start_idx, end_idx}
+    found: List[dict] = []  # {owner_decl, name, start_idx, end_idx}
     name_counts: dict[str, int] = {}  # (owner_decl, name) → count
 
     for job in jobs:
@@ -430,9 +435,7 @@ def _extract_signature_map(
                 continue
 
         match = re.match(
-            r"^(?P<kind>theorem|lemma)\s+"
-            r"(?P<name>[^\s(:=]+)"
-            r"(?P<rest>[\s\S]*)$",
+            r"^(?P<kind>theorem|lemma)\s+" r"(?P<name>[^\s(:=]+)" r"(?P<rest>[\s\S]*)$",
             message.strip(),
         )
         if not match:
@@ -468,7 +471,9 @@ def _upsert_scaffold_declarations(
         return
 
     decls_after_replace = _scan_top_level_declarations(lines)
-    owner_after = next((decl for decl in decls_after_replace if decl.name == owner_decl), None)
+    owner_after = next(
+        (decl for decl in decls_after_replace if decl.name == owner_decl), None
+    )
     if owner_after is None:
         raise ValueError(
             f"Owner declaration `{owner_decl}` not found after scaffold replacement."
@@ -486,6 +491,7 @@ def _upsert_scaffold_declarations(
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def run_lean_extract(
     client: LeanLSPClient,
@@ -570,7 +576,9 @@ def run_lean_extract(
         )
 
     raw_diagnostics_1 = (
-        diag_result_1.diagnostics if hasattr(diag_result_1, "diagnostics") else list(diag_result_1)
+        diag_result_1.diagnostics
+        if hasattr(diag_result_1, "diagnostics")
+        else list(diag_result_1)
     )
     wrapped_lines = modified_content.splitlines()
     trailing_newline = modified_content.endswith("\n")
@@ -590,7 +598,9 @@ def run_lean_extract(
         owner_meta = meta_by_owner.get(job.owner_decl, [])
         if not owner_meta:
             continue
-        start, end = wrapped_owner_ranges.get(job.owner_decl, (0, len(wrapped_lines) - 1))
+        start, end = wrapped_owner_ranges.get(
+            job.owner_decl, (0, len(wrapped_lines) - 1)
+        )
         sig_map = _extract_signature_map(raw_diagnostics_1, job.owner_decl, start, end)
         missing = [item["name"] for item in owner_meta if item["name"] not in sig_map]
         if missing:
