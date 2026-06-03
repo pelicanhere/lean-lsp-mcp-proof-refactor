@@ -592,6 +592,21 @@ async def _run_build(
         active_proc = proc
         return proc
 
+    async def _drain_stdout(proc: asyncio.subprocess.Process) -> None:
+        if proc.stdout is None:
+            return
+        while await proc.stdout.read(64 * 1024):
+            pass
+
+    async def _wait_with_stdout_drain(proc: asyncio.subprocess.Process) -> None:
+        drain_task = asyncio.create_task(_drain_stdout(proc))
+        try:
+            await proc.wait()
+            await drain_task
+        finally:
+            if not drain_task.done():
+                drain_task.cancel()
+
     try:
         clients_to_close: list[LeanLSPClient] = []
         with CLIENT_LOCK:
@@ -616,16 +631,28 @@ async def _run_build(
             await _safe_report_progress(
                 ctx, progress=1, total=16, message="Running `lake clean`"
             )
-            clean_proc = await _run_proc("lake", "clean", cwd=lean_project_path_obj)
-            await clean_proc.wait()
+            clean_proc = await _run_proc(
+                "lake",
+                "clean",
+                cwd=lean_project_path_obj,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+            await _wait_with_stdout_drain(clean_proc)
 
         await _safe_report_progress(
             ctx, progress=2, total=16, message="Running `lake exe cache get`"
         )
         cache_proc = await _run_proc(
-            "lake", "exe", "cache", "get", cwd=lean_project_path_obj
+            "lake",
+            "exe",
+            "cache",
+            "get",
+            cwd=lean_project_path_obj,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
         )
-        await cache_proc.wait()
+        await _wait_with_stdout_drain(cache_proc)
 
         # Run build with progress reporting
         process = await _run_proc(
@@ -637,11 +664,11 @@ async def _run_build(
             stderr=asyncio.subprocess.STDOUT,
         )
 
-        while line := await process.stdout.readline():
-            line_str = line.decode("utf-8", errors="replace").rstrip()
+        async def _handle_build_line(line_str: str) -> None:
+            line_str = line_str.rstrip()
 
             if line_str.startswith("trace:") or "LEAN_PATH=" in line_str:
-                continue
+                return
 
             log_lines.append(line_str)
             if "error" in line_str.lower():
@@ -657,6 +684,19 @@ async def _run_build(
                     total=int(m.group(2)),
                     message=m.group(3) or "Building",
                 )
+
+        pending = ""
+        while chunk := await process.stdout.read(64 * 1024):
+            pending += chunk.decode("utf-8", errors="replace")
+            lines = pending.splitlines(keepends=True)
+            if lines and not lines[-1].endswith(("\n", "\r")):
+                pending = lines.pop()
+            else:
+                pending = ""
+            for line in lines:
+                await _handle_build_line(line)
+        if pending:
+            await _handle_build_line(pending)
 
         await process.wait()
 
